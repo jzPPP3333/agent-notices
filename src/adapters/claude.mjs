@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { consumeTurnDuration, markTurnStart } from '../store.mjs';
+import { consumeTurnDuration, hasActiveTurn, markTurnStart } from '../store.mjs';
 import { extractClaudeTranscriptInfo } from '../summary.mjs';
 import { inferTerminalFocusTarget, resolveProjectName } from './antigravity.mjs';
 
@@ -51,7 +51,12 @@ export function handleClaudeHook(payload, { eventOverride = null, env = process.
   const cwd = payload?.cwd || '';
   const project = resolveProjectName(cwd);
 
-  if (hookEvent === 'UserPromptSubmit' || hookEvent === 'SessionStart') {
+  if (hookEvent === 'SessionStart') {
+    // 打开新会话页面时静默返回，不提前启动回合计时
+    return { stdout: {}, event: null };
+  }
+
+  if (hookEvent === 'UserPromptSubmit') {
     markTurnStart(sessionKey, { reset: true, metadata: { project, cwd } });
     return { stdout: {}, event: null };
   }
@@ -70,6 +75,10 @@ export function handleClaudeHook(payload, { eventOverride = null, env = process.
 
   if (hookEvent === 'Notification') {
     const nType = String(payload?.notification_type || 'notification');
+    // 新打开空白会话等待首条输入时跳过 idle_prompt，避免打开新页面误通知
+    if (nType === 'idle_prompt' && !hasActiveTurn(sessionKey) && !transcriptInfo.text && !payload?.message) {
+      return { stdout: {}, event: null };
+    }
     let title = '需要你的关注';
     if (nType === 'permission_prompt') {
       title = '等待授权审批';

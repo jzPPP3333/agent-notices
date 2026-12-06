@@ -93,6 +93,15 @@ export function markTurnWaitingBackground(sessionKey, nowMs = Date.now()) {
 }
 
 /**
+ * Return true if sessionKey currently has an active started turn.
+ */
+export function hasActiveTurn(sessionKey) {
+  if (!sessionKey) return false;
+  const state = readState();
+  return Boolean(state.sessions[sessionKey]?.startedAt);
+}
+
+/**
  * Consume the recorded turn start time and return elapsed duration in ms (or null).
  */
 export function consumeTurnDuration(sessionKey, nowMs = Date.now()) {

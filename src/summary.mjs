@@ -4,6 +4,52 @@ const HEAD_READ_BYTES = 8 * 1024;
 const TAIL_READ_BYTES = 96 * 1024;
 
 /**
+ * Return true if an Antigravity transcript contains at least one explicit user turn.
+ * Newly opened blank Agent pages or system-only sessions have no USER_INPUT / USER_EXPLICIT entry.
+ */
+export function hasAntigravityUserTurn(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return false;
+  try {
+    const stat = fs.statSync(transcriptPath);
+    if (stat.size === 0) return false;
+    const checkSlice = (offset, length) => {
+      const buf = Buffer.alloc(length);
+      const fd = fs.openSync(transcriptPath, 'r');
+      try {
+        fs.readSync(fd, buf, 0, length, offset);
+      } finally {
+        fs.closeSync(fd);
+      }
+      const lines = buf.toString('utf8').split('\n');
+      if (offset > 0 && lines.length > 1) lines.shift();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const entry = JSON.parse(trimmed);
+          if (entry.type === 'USER_INPUT' || entry.source === 'USER_EXPLICIT') {
+            return true;
+          }
+        } catch {
+          // ignore partial line
+        }
+      }
+      return false;
+    };
+
+    const headLen = Math.min(stat.size, HEAD_READ_BYTES);
+    if (checkSlice(0, headLen)) return true;
+    if (stat.size > HEAD_READ_BYTES) {
+      const tailLen = Math.min(stat.size, TAIL_READ_BYTES);
+      return checkSlice(Math.max(0, stat.size - tailLen), tailLen);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Detect whether an Antigravity transcript belongs to an internal subagent / worker session.
  * Top-level user conversations start with a USER_INPUT / USER_EXPLICIT entry, whereas
  * Antigravity subagents start with a SYSTEM_MESSAGE / SYSTEM dispatch from the parent agent.
