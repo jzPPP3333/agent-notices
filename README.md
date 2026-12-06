@@ -1,7 +1,7 @@
 # 🔔 AgentNotices
 
 > **专为 AI 编程会话打造的多模态任务完成提醒工具**  
-> 原生打通 **Google Antigravity** · **Claude Code** · **OpenAI Codex CLI** · **Cursor** · **任意长耗时命令行任务**
+> 原生打通 **Antigravity 2.0** · **agy_cli** · **Claude Code** · **OpenAI Codex CLI** · **Cursor** · **Tern** · **ego lite (ecolite)** · **任意长耗时命令行任务**
 
 无需 Electron、零运行时第三方 npm 依赖。macOS 原生 Swift/AppKit 弹窗（仅 ~200KB）+ Node.js 极速异步 Hook 引擎（< 20ms 返回，绝不阻塞 Agent），让你放心切走看文档、泡咖啡，任务一完成或需要确认立刻精准召回。
 
@@ -9,11 +9,13 @@
 
 ## ✨ 核心特性
 
-- **原生打通四大 AI 编程工具**
-  - **Google Antigravity**：原生支持 `~/.gemini/config/hooks.json`（`PreInvocation` 计时 + `Stop` 协议契约 + 离线读取 `transcript.jsonl` 尾部摘要 + 精准区分完成 / 报错 / 超限 / 用户取消）。
+- **原生打通主流 AI 工具与协作浏览器**
+  - **Antigravity 2.0 & `agy_cli` 自动分流**：共用 `~/.gemini/config/hooks.json`，自动按会话源精准区分桌面端 **Antigravity 2.0**（极光绿星芒 + 切回桌面 App）与终端 **`agy_cli`**（极光青代码徽标 + 独立音效 + 精准切回宿主终端/Tern 窗格），新打开空白会话页面自动静默不打扰。
   - **Claude Code**：原生支持 `~/.claude/settings.json`（`UserPromptSubmit` / `Stop` / `Notification` 授权审批与等待输入提醒 + `stop_hook_active` 防递归）。
   - **OpenAI Codex CLI**：原生支持 `~/.codex/config.toml` 的 `notify` 回调。
   - **Cursor**：原生支持 `~/.cursor/hooks.json`（`beforeSubmitPrompt` + `stop`）。
+  - **Tern**：一键安装原生窗口插件（`~/Library/Application Support/Tern/plugins/agent-notices/`），监听运行中暂停的 `agent_state`（等待输入/审批）与 `agent_finished`（完成/报错），新开空白 Agent 页面静默不误报，自动避免与 `agy_cli`/Claude/Codex 原生 Hook 重复，点击弹窗可直跳对应 Tern 窗格。
+  - **ego lite (`ecolite`)**：内置轻量状态监听守护（macOS `LaunchAgent` 自动托管），双源实时监测 `~/.ego-browser/state/` 与任务空间控制权，聚焦在 AI 请求你接管浏览器（登录 / 验证码 / 2FA / 授权 / 手动操作）时弹常驻强提醒并直切目标标签页（普通任务完成提醒默认关闭，可按需在配置中开启）。
   - **通用长命令包装**：`agent-notices run -- npm run build` 随时复用全套弹窗与推送能力。
 
 - **三种原生 macOS 毛玻璃桌面弹窗形态（无视系统勿扰吞没、不抢输入焦点、统一右上角圆环倒计时关闭钮）**
@@ -106,10 +108,11 @@ node bin/agent-notices.mjs ui --open
 ## 🛠️ 常用 CLI 命令
 
 ```bash
-agent-notices install [auto|all|antigravity|claude|codex|cursor]   # 一键安全接入 Hooks
-agent-notices uninstall [all|antigravity|claude|codex|cursor]      # 安全卸载 Hooks
-agent-notices status [--json]                                      # 查看配置与接入状态
-agent-notices test [--style card|modal|banner] [--kind done|attention|error] [--sticky]
+agent-notices install [auto|all|antigravity|agy_cli|claude|codex|cursor|tern|ego-lite]   # 一键安全接入 Hooks/插件/监听
+agent-notices uninstall [all|antigravity|agy_cli|claude|codex|cursor|tern|ego-lite]      # 安全卸载接入配置
+agent-notices watch [ego-lite] [--cdp-port 9333]                                         # 前台运行 ego lite 状态监听器
+agent-notices status [--json]                                                            # 查看配置与接入状态
+agent-notices test [--agent antigravity|agy_cli|tern|ego-lite] [--style card|modal|banner] [--kind done|attention|error] [--sticky]
 agent-notices send --title "构建完成" --message "耗时 2m" --style modal
 agent-notices run -- npm run build                                 # 包装任意长命令，结束自动提醒
 agent-notices dnd [on|off|--minutes 30]                            # 免打扰 / 临时静音
