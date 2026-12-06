@@ -13,6 +13,7 @@ struct PopupPayload: Decodable, Sendable {
     let durationText: String?
     let style: String?
     let cardVariant: String? // "pill" (default, Scheme C) | "glass" (Scheme A)
+    let accentPreset: String? // "antigravity" | "tern" | "ego-lite" | ...
     let position: String?
     let durationSeconds: Double?
     let sticky: Bool?
@@ -22,6 +23,10 @@ struct PopupPayload: Decodable, Sendable {
     let focusAppName: String?
     let focusBundleId: String?
     let focusWindowHint: String?
+    let focusTernPane: String?
+    let focusTernWindow: String?
+    let focusEgoTargetId: String?
+    let focusEgoCdpPort: Int?
     let cliPath: String?
     let nodePath: String?
 }
@@ -31,9 +36,12 @@ final class SlotManager {
     private(set) var slotIndex: Int = 0
     private var slotFilePath: String?
 
-    func acquire(maxSlots: Int = 5) -> Int {
+    func acquire(group: String = "top-right", maxSlots: Int = 5) -> Int {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+
+        let safeGroup = group.replacingOccurrences(of: "[^a-zA-Z0-9_-]", with: "_", options: .regularExpression)
+        let prefix = "slot-\(safeGroup)-"
 
         if let files = try? fm.contentsOfDirectory(atPath: dir) {
             for f in files where f.hasPrefix("slot-") {
@@ -51,7 +59,7 @@ final class SlotManager {
 
         let myPid = "\(ProcessInfo.processInfo.processIdentifier)"
         for idx in 0..<maxSlots {
-            let path = "\(dir)/slot-\(idx).lock"
+            let path = "\(dir)/\(prefix)\(idx).lock"
             let fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
             if fd >= 0 {
                 let data = Data(myPid.utf8)
@@ -454,6 +462,215 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         slotManager.release()
     }
 
+    private struct AgentVisualProfile {
+        let key: String
+        let badgeText: String
+        let brandColor: NSColor
+        let accentTop: NSColor
+        let accentBottom: NSColor
+        let symbol: String
+        let modalSymbol: String
+        let edgeStrip: String // "none" | "left" | "top"
+        let iconRadius: CGFloat
+    }
+
+    private func normalizedAgentKey() -> String {
+        let raw = (payload.accentPreset?.isEmpty == false ? payload.accentPreset : payload.agent) ?? ""
+        switch raw.lowercased() {
+        case "antigravity", "antigravity2", "antigravity2.0", "antigravity-2.0", "antigravity_2.0", "antigravity-app":
+            return "antigravity"
+        case "agy_cli", "agy-cli", "agycli", "antigravity-cli", "agy":
+            return "agy_cli"
+        case "tern":
+            return "tern"
+        case "ego-lite", "ecolite", "egolite", "ego":
+            return "ego-lite"
+        case "claude", "claude-code":
+            return "claude"
+        case "codex":
+            return "codex"
+        case "cursor":
+            return "cursor"
+        default:
+            return raw.lowercased()
+        }
+    }
+
+    private func resolveVisualProfile(for kind: String, agentLabel: String) -> AgentVisualProfile {
+        let key = normalizedAgentKey()
+        let baseColors = accentColors(for: kind)
+
+        let errTop = NSColor(calibratedRed: 0.95, green: 0.28, blue: 0.28, alpha: 1.0)
+        let errBot = NSColor(calibratedRed: 0.84, green: 0.16, blue: 0.16, alpha: 1.0)
+
+        switch key {
+        case "antigravity":
+            let brand = NSColor(calibratedRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0) // 星云蓝
+            let sym = kind == "error" ? "xmark" : kind == "attention" ? "exclamationmark" : "sparkles"
+            let mSym = kind == "error" ? "xmark.octagon.fill" : kind == "attention" ? "exclamationmark.triangle.fill" : "sparkles"
+            return AgentVisualProfile(
+                key: key,
+                badgeText: "AGY 2.0",
+                brandColor: brand,
+                accentTop: baseColors.top,
+                accentBottom: baseColors.bottom,
+                symbol: sym,
+                modalSymbol: mSym,
+                edgeStrip: "none",
+                iconRadius: 14
+            )
+
+        case "agy_cli":
+            let brand = NSColor(calibratedRed: 0.02, green: 0.71, blue: 0.83, alpha: 1.0) // 极光青 (#06b6d4)
+            let colors: (NSColor, NSColor)
+            switch kind {
+            case "error":
+                colors = (errTop, errBot)
+            case "attention":
+                colors = (
+                    NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0),
+                    NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.02, alpha: 1.0)
+                )
+            default: // done / info
+                colors = (
+                    NSColor(calibratedRed: 0.02, green: 0.71, blue: 0.83, alpha: 1.0),
+                    NSColor(calibratedRed: 0.05, green: 0.52, blue: 0.78, alpha: 1.0)
+                )
+            }
+            let sym = kind == "error" ? "xmark" : kind == "attention" ? "exclamationmark" : "chevron.left.forwardslash.chevron.right"
+            let mSym = kind == "error" ? "xmark.octagon.fill" : kind == "attention" ? "exclamationmark.triangle.fill" : "chevron.left.forwardslash.chevron.right"
+            return AgentVisualProfile(
+                key: key,
+                badgeText: "AGY CLI",
+                brandColor: brand,
+                accentTop: colors.0,
+                accentBottom: colors.1,
+                symbol: sym,
+                modalSymbol: mSym,
+                edgeStrip: "left",
+                iconRadius: 12
+            )
+
+        case "tern":
+            let brand = NSColor(calibratedRed: 0.55, green: 0.36, blue: 0.97, alpha: 1.0) // 极客电光紫
+            let colors: (NSColor, NSColor)
+            switch kind {
+            case "error":
+                colors = (errTop, errBot)
+            case "attention":
+                colors = (
+                    NSColor(calibratedRed: 0.85, green: 0.27, blue: 0.93, alpha: 1.0),
+                    NSColor(calibratedRed: 0.66, green: 0.14, blue: 0.76, alpha: 1.0)
+                )
+            case "info":
+                colors = (
+                    NSColor(calibratedRed: 0.40, green: 0.42, blue: 0.96, alpha: 1.0),
+                    NSColor(calibratedRed: 0.29, green: 0.28, blue: 0.84, alpha: 1.0)
+                )
+            default: // done
+                colors = (
+                    NSColor(calibratedRed: 0.56, green: 0.36, blue: 0.97, alpha: 1.0),
+                    NSColor(calibratedRed: 0.42, green: 0.20, blue: 0.85, alpha: 1.0)
+                )
+            }
+            let sym = kind == "error" ? "xmark" : "terminal.fill"
+            let mSym = kind == "error" ? "xmark.octagon.fill" : "terminal.fill"
+            return AgentVisualProfile(
+                key: key,
+                badgeText: agentLabel.uppercased().hasPrefix("TERN") ? agentLabel.uppercased() : "TERN",
+                brandColor: brand,
+                accentTop: colors.0,
+                accentBottom: colors.1,
+                symbol: sym,
+                modalSymbol: mSym,
+                edgeStrip: "left",
+                iconRadius: 10
+            )
+
+        case "ego-lite":
+            let brand = NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.09, alpha: 1.0) // 珊瑚亮橙
+            let colors: (NSColor, NSColor)
+            switch kind {
+            case "error":
+                colors = (errTop, errBot)
+            case "attention":
+                colors = (
+                    NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.09, alpha: 1.0),
+                    NSColor(calibratedRed: 0.86, green: 0.31, blue: 0.04, alpha: 1.0)
+                )
+            default: // done / info
+                colors = (
+                    NSColor(calibratedRed: 0.04, green: 0.72, blue: 0.84, alpha: 1.0),
+                    NSColor(calibratedRed: 0.03, green: 0.54, blue: 0.68, alpha: 1.0)
+                )
+            }
+            let sym = kind == "error" ? "xmark" : kind == "attention" ? "hand.raised.fill" : "globe"
+            let mSym = kind == "error" ? "xmark.octagon.fill" : kind == "attention" ? "hand.raised.fill" : "globe"
+            return AgentVisualProfile(
+                key: key,
+                badgeText: "EGO LITE",
+                brandColor: kind == "done" ? colors.0 : brand,
+                accentTop: colors.0,
+                accentBottom: colors.1,
+                symbol: sym,
+                modalSymbol: mSym,
+                edgeStrip: "top",
+                iconRadius: 11
+            )
+
+        default:
+            return AgentVisualProfile(
+                key: key,
+                badgeText: agentLabel.uppercased(),
+                brandColor: baseColors.top,
+                accentTop: baseColors.top,
+                accentBottom: baseColors.bottom,
+                symbol: symbolName(for: kind),
+                modalSymbol: modalSymbolName(for: kind),
+                edgeStrip: "none",
+                iconRadius: 14
+            )
+        }
+    }
+
+    private func addBrandEdgeStrip(in root: NSView, profile: AgentVisualProfile) {
+        if profile.edgeStrip == "left" {
+            let strip = NSView()
+            strip.wantsLayer = true
+            let grad = CAGradientLayer()
+            grad.colors = [profile.accentTop.cgColor, profile.accentBottom.cgColor]
+            grad.startPoint = CGPoint(x: 0.5, y: 1.0)
+            grad.endPoint = CGPoint(x: 0.5, y: 0.0)
+            grad.frame = CGRect(x: 0, y: 0, width: 4, height: root.bounds.height)
+            strip.layer?.addSublayer(grad)
+            strip.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(strip)
+            NSLayoutConstraint.activate([
+                strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                strip.topAnchor.constraint(equalTo: root.topAnchor),
+                strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+                strip.widthAnchor.constraint(equalToConstant: 4),
+            ])
+        } else if profile.edgeStrip == "top" {
+            let strip = NSView()
+            strip.wantsLayer = true
+            let grad = CAGradientLayer()
+            grad.colors = [profile.accentTop.cgColor, profile.accentBottom.cgColor]
+            grad.startPoint = CGPoint(x: 0.0, y: 0.5)
+            grad.endPoint = CGPoint(x: 1.0, y: 0.5)
+            grad.frame = CGRect(x: 0, y: 0, width: root.bounds.width, height: 3.5)
+            strip.layer?.addSublayer(grad)
+            strip.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(strip)
+            NSLayoutConstraint.activate([
+                strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                strip.topAnchor.constraint(equalTo: root.topAnchor),
+                strip.heightAnchor.constraint(equalToConstant: 3.5),
+            ])
+        }
+    }
+
     private func accentColors(for kind: String) -> (top: NSColor, bottom: NSColor) {
         switch kind {
         case "error":
@@ -584,14 +801,14 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         let style = (payload.style ?? "card").lowercased()
         let variant = (payload.cardVariant ?? "pill").lowercased() // default: pill (Scheme C), alternate: glass (Scheme A)
         let kind = (payload.kind ?? "done").lowercased()
-        let colors = accentColors(for: kind)
-        let accent = colors.top
-        let accentBottom = colors.bottom
         let titleText = payload.title ?? "会话任务已完成"
         let bodyText = payload.message ?? "任务已结束，可返回查看。"
         let agentText = payload.agentLabel ?? payload.agent ?? "Agent"
         let projectText = payload.project ?? "Workspace"
         let durationText = payload.durationText ?? ""
+        let profile = resolveVisualProfile(for: kind, agentLabel: agentText)
+        let accent = profile.accentTop
+        let accentBottom = profile.accentBottom
         let showFocus = (payload.showFocusButton ?? true) && !((payload.focusBundleId ?? "").isEmpty && (payload.focusAppName ?? "").isEmpty)
         let showMute = (payload.showMuteButton ?? true) && !(payload.cliPath ?? "").isEmpty
 
@@ -667,13 +884,16 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         blur.state = .active
         blur.wantsLayer = true
         blur.layer?.cornerRadius = cornerRadius
-        blur.layer?.borderWidth = 1.0
-        blur.layer?.borderColor = NSColor.labelColor.withAlphaComponent(variant == "glass" ? 0.18 : 0.14).cgColor
+        blur.layer?.borderWidth = profile.edgeStrip == "none" ? 1.0 : 1.15
+        blur.layer?.borderColor = (profile.edgeStrip == "none"
+            ? NSColor.labelColor.withAlphaComponent(variant == "glass" ? 0.18 : 0.14)
+            : profile.brandColor.withAlphaComponent(0.36)).cgColor
         root.addSubview(blur)
 
         if style == "banner" {
             buildBannerLayout(
                 in: root,
+                profile: profile,
                 accent: accent,
                 accentBottom: accentBottom,
                 kind: kind,
@@ -687,6 +907,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         } else if style == "modal" {
             buildModalLayout(
                 in: root,
+                profile: profile,
                 accent: accent,
                 accentBottom: accentBottom,
                 kind: kind,
@@ -701,6 +922,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         } else if variant == "glass" {
             buildGlassCardLayout(
                 in: root,
+                profile: profile,
                 accent: accent,
                 accentBottom: accentBottom,
                 kind: kind,
@@ -715,6 +937,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         } else {
             buildPillCardLayout(
                 in: root,
+                profile: profile,
                 accent: accent,
                 accentBottom: accentBottom,
                 kind: kind,
@@ -727,6 +950,8 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
                 showMute: showMute
             )
         }
+
+        addBrandEdgeStrip(in: root, profile: profile)
 
         panel.contentView = root
 
@@ -750,7 +975,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
             startAlpha = 0.0
         } else if style == "banner" || pos == "top-center" {
             self.slideExitMode = "top"
-            let slot = slotManager.acquire(maxSlots: 4)
+            let slot = slotManager.acquire(group: "top-center", maxSlots: 4)
             let x = vf.midX - panelWidth / 2.0
             let y = vf.maxY - panelHeight - 12 - CGFloat(slot) * (panelHeight + 10)
             targetOrigin = NSPoint(x: x, y: y)
@@ -758,7 +983,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
             startAlpha = 0.92
         } else if pos == "bottom-right" {
             self.slideExitMode = "right"
-            let slot = slotManager.acquire(maxSlots: 5)
+            let slot = slotManager.acquire(group: "bottom-right", maxSlots: 4)
             let x = vf.maxX - panelWidth - 14
             let y = vf.minY + 16 + CGFloat(slot) * (panelHeight + 12)
             targetOrigin = NSPoint(x: x, y: y)
@@ -767,7 +992,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         } else {
             // Default top-right: slide out cleanly from the right edge of the screen like native macOS Notification Center
             self.slideExitMode = "right"
-            let slot = slotManager.acquire(maxSlots: 5)
+            let slot = slotManager.acquire(group: "top-right", maxSlots: 5)
             let x = vf.maxX - panelWidth - 14
             let y = vf.maxY - panelHeight - 12 - CGFloat(slot) * (panelHeight + 12)
             targetOrigin = NSPoint(x: x, y: y)
@@ -800,6 +1025,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Scheme C (Default): Compact Dynamic Pill Card
     private func buildPillCardLayout(
         in root: NSView,
+        profile: AgentVisualProfile,
         accent: NSColor,
         accentBottom: NSColor,
         kind: String,
@@ -811,11 +1037,11 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         showFocus: Bool,
         showMute: Bool
     ) {
-        // Solid glowing status circle badge
+        // Solid glowing status circle/squircle badge
         let iconBg = NSView()
         iconBg.wantsLayer = true
         iconBg.layer?.backgroundColor = accent.cgColor
-        iconBg.layer?.cornerRadius = 14
+        iconBg.layer?.cornerRadius = profile.iconRadius
         iconBg.layer?.shadowColor = accent.cgColor
         iconBg.layer?.shadowOpacity = 0.45
         iconBg.layer?.shadowRadius = 7
@@ -824,22 +1050,31 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         root.addSubview(iconBg)
 
         let iconView = NSImageView()
-        if let sym = NSImage(systemSymbolName: symbolName(for: kind), accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .black)
+        if let sym = NSImage(systemSymbolName: profile.symbol, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .bold)
             iconView.image = sym.withSymbolConfiguration(cfg)
             iconView.contentTintColor = .white
         }
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconBg.addSubview(iconView)
 
-        // Title + compact single-line subtitle
+        // Title + branded pill badge + compact subtitle
         let titleField = NSTextField(labelWithString: titleText)
         titleField.font = NSFont.systemFont(ofSize: 14, weight: .bold)
         titleField.textColor = .labelColor
         titleField.lineBreakMode = .byTruncatingTail
         titleField.translatesAutoresizingMaskIntoConstraints = false
 
-        var metaParts = [agentText, projectText]
+        let brandBadge = makeBadge(
+            text: profile.badgeText,
+            bg: profile.brandColor.withAlphaComponent(0.18),
+            fg: profile.brandColor,
+            corner: 6
+        )
+        brandBadge.setContentHuggingPriority(.required, for: .horizontal)
+        brandBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        var metaParts = [projectText]
         if !durationText.isEmpty { metaParts.append(durationText) }
         if isSticky { metaParts.append("常驻") }
         let subField = NSTextField(labelWithString: metaParts.joined(separator: " · "))
@@ -848,9 +1083,15 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         subField.lineBreakMode = .byTruncatingTail
         subField.translatesAutoresizingMaskIntoConstraints = false
 
-        let textCol = NSStackView(views: [titleField, subField])
+        let subRow = NSStackView(views: [brandBadge, subField])
+        subRow.orientation = .horizontal
+        subRow.spacing = 6
+        subRow.alignment = .centerY
+        subRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let textCol = NSStackView(views: [titleField, subRow])
         textCol.orientation = .vertical
-        textCol.spacing = 1.5
+        textCol.spacing = 2.5
         textCol.alignment = .leading
         textCol.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(textCol)
@@ -978,6 +1219,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Scheme A: Apple Liquid Glass Card (with top-right circular countdown)
     private func buildGlassCardLayout(
         in root: NSView,
+        profile: AgentVisualProfile,
         accent: NSColor,
         accentBottom: NSColor,
         kind: String,
@@ -989,7 +1231,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         showFocus: Bool,
         showMute: Bool
     ) {
-        // Subtle ambient status glow in top-left corner
+        // Subtle ambient brand/status glow in top-left corner
         let glow = AmbientGlowView(frame: root.bounds)
         glow.glowColor = accent
         glow.autoresizingMask = [.width, .height]
@@ -998,16 +1240,16 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         // Rounded squircle frosted status icon container
         let iconBg = NSView()
         iconBg.wantsLayer = true
-        iconBg.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
-        iconBg.layer?.cornerRadius = 12
+        iconBg.layer?.backgroundColor = accent.withAlphaComponent(0.18).cgColor
+        iconBg.layer?.cornerRadius = profile.iconRadius
         iconBg.layer?.borderWidth = 1.0
-        iconBg.layer?.borderColor = accent.withAlphaComponent(0.36).cgColor
+        iconBg.layer?.borderColor = accent.withAlphaComponent(0.42).cgColor
         iconBg.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(iconBg)
 
         let iconView = NSImageView()
-        if let sym = NSImage(systemSymbolName: symbolName(for: kind), accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .bold)
+        if let sym = NSImage(systemSymbolName: profile.symbol, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .bold)
             iconView.image = sym.withSymbolConfiguration(cfg)
             iconView.contentTintColor = accent
         }
@@ -1033,29 +1275,44 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
             )
         } else if isSticky {
             rightStack.addArrangedSubview(
-                makeBadge(text: "常驻", bg: accent.withAlphaComponent(0.16), fg: accent)
+                makeBadge(text: profile.key == "ego-lite" ? "需接管" : "常驻", bg: accent.withAlphaComponent(0.18), fg: accent)
             )
         }
         rightStack.addArrangedSubview(ring)
         root.addSubview(rightStack)
 
-        // Title & meta line
+        // Title & branded meta row
         let titleField = NSTextField(labelWithString: titleText)
         titleField.font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
         titleField.textColor = .labelColor
         titleField.lineBreakMode = .byTruncatingTail
         titleField.translatesAutoresizingMaskIntoConstraints = false
 
-        let metaText = isSticky && !durationText.isEmpty ? "\(agentText) · \(projectText) · 常驻" : "\(agentText) · \(projectText)"
+        let brandBadge = makeBadge(
+            text: profile.badgeText,
+            bg: profile.brandColor.withAlphaComponent(0.20),
+            fg: profile.brandColor,
+            corner: 6
+        )
+        brandBadge.setContentHuggingPriority(.required, for: .horizontal)
+        brandBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let metaText = isSticky && !durationText.isEmpty ? "\(projectText) · 常驻" : projectText
         let metaField = NSTextField(labelWithString: metaText)
         metaField.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         metaField.textColor = .secondaryLabelColor
         metaField.lineBreakMode = .byTruncatingTail
         metaField.translatesAutoresizingMaskIntoConstraints = false
 
-        let headCol = NSStackView(views: [titleField, metaField])
+        let metaRow = NSStackView(views: [brandBadge, metaField])
+        metaRow.orientation = .horizontal
+        metaRow.spacing = 6
+        metaRow.alignment = .centerY
+        metaRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let headCol = NSStackView(views: [titleField, metaRow])
         headCol.orientation = .vertical
-        headCol.spacing = 2
+        headCol.spacing = 3
         headCol.alignment = .leading
         headCol.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(headCol)
@@ -1152,6 +1409,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Modal (Centered Strong Alert with top-right circular countdown)
     private func buildModalLayout(
         in root: NSView,
+        profile: AgentVisualProfile,
         accent: NSColor,
         accentBottom: NSColor,
         kind: String,
@@ -1171,14 +1429,14 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         let iconBg = NSView()
         iconBg.wantsLayer = true
         iconBg.layer?.backgroundColor = accent.withAlphaComponent(0.16).cgColor
-        iconBg.layer?.cornerRadius = 20
+        iconBg.layer?.cornerRadius = profile.iconRadius + 4
         iconBg.layer?.borderWidth = 1.0
         iconBg.layer?.borderColor = accent.withAlphaComponent(0.32).cgColor
         iconBg.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(iconBg)
 
         let iconView = NSImageView()
-        if let sym = NSImage(systemSymbolName: modalSymbolName(for: kind), accessibilityDescription: nil) {
+        if let sym = NSImage(systemSymbolName: profile.modalSymbol, accessibilityDescription: nil) {
             let cfg = NSImage.SymbolConfiguration(pointSize: 21, weight: .bold)
             iconView.image = sym.withSymbolConfiguration(cfg)
             iconView.contentTintColor = accent
@@ -1186,7 +1444,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconBg.addSubview(iconView)
 
-        let badge = makeBadge(text: agentText.uppercased(), bg: accent.withAlphaComponent(0.18), fg: accent, corner: 6)
+        let badge = makeBadge(text: profile.badgeText, bg: profile.brandColor.withAlphaComponent(0.20), fg: profile.brandColor, corner: 6)
         let proj = NSTextField(labelWithString: projectText)
         proj.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         proj.textColor = .secondaryLabelColor
@@ -1326,6 +1584,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Banner (Top Dynamic Capsule with circular countdown)
     private func buildBannerLayout(
         in root: NSView,
+        profile: AgentVisualProfile,
         accent: NSColor,
         accentBottom: NSColor,
         kind: String,
@@ -1339,25 +1598,40 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         let iconBg = NSView()
         iconBg.wantsLayer = true
         iconBg.layer?.backgroundColor = accent.cgColor
-        iconBg.layer?.cornerRadius = 16
+        iconBg.layer?.cornerRadius = profile.iconRadius
         iconBg.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(iconBg)
 
         let iconView = NSImageView()
-        if let sym = NSImage(systemSymbolName: symbolName(for: kind), accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .black)
+        if let sym = NSImage(systemSymbolName: profile.symbol, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .bold)
             iconView.image = sym.withSymbolConfiguration(cfg)
             iconView.contentTintColor = .white
         }
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconBg.addSubview(iconView)
 
-        let subtitlePrefix = durationText.isEmpty ? "\(agentText) · \(projectText)" : "\(agentText) · \(projectText) · \(durationText)"
+        let brandBadge = makeBadge(
+            text: profile.badgeText,
+            bg: profile.brandColor.withAlphaComponent(0.20),
+            fg: profile.brandColor,
+            corner: 6
+        )
+        brandBadge.setContentHuggingPriority(.required, for: .horizontal)
+        brandBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let subtitlePrefix = durationText.isEmpty ? projectText : "\(projectText) · \(durationText)"
         let titleField = NSTextField(labelWithString: "\(titleText)  ·  \(subtitlePrefix)")
         titleField.font = NSFont.systemFont(ofSize: 13, weight: .bold)
         titleField.textColor = .labelColor
         titleField.lineBreakMode = .byTruncatingTail
         titleField.translatesAutoresizingMaskIntoConstraints = false
+
+        let topRow = NSStackView(views: [brandBadge, titleField])
+        topRow.orientation = .horizontal
+        topRow.spacing = 6
+        topRow.alignment = .centerY
+        topRow.translatesAutoresizingMaskIntoConstraints = false
 
         let bodyField = NSTextField(labelWithString: bodyText)
         bodyField.font = NSFont.systemFont(ofSize: 11.8, weight: .regular)
@@ -1365,7 +1639,7 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         bodyField.lineBreakMode = .byTruncatingTail
         bodyField.translatesAutoresizingMaskIntoConstraints = false
 
-        let textCol = NSStackView(views: [titleField, bodyField])
+        let textCol = NSStackView(views: [topRow, bodyField])
         textCol.orientation = .vertical
         textCol.spacing = 2
         textCol.alignment = .leading
@@ -1456,6 +1730,10 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
         let bundleId = payload.focusBundleId ?? ""
         let appName = payload.focusAppName ?? ""
         let hint = payload.focusWindowHint ?? ""
+        let ternPane = payload.focusTernPane ?? ""
+        let ternWindow = payload.focusTernWindow ?? ""
+        let egoTargetId = payload.focusEgoTargetId ?? ""
+        let egoCdpPort = payload.focusEgoCdpPort ?? 9333
 
         // 1. Primary activation via LaunchServices (`open -b` / `open -a`), which reliably
         //    brings the target app to the foreground across Spaces even from a non-activating accessory panel on macOS 14+.
@@ -1496,8 +1774,43 @@ final class PopupAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 2b. Tern 精准切换至对应窗格/标签页
+        if !ternPane.isEmpty {
+            let fm = FileManager.default
+            let candidates = [
+                fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/tern").path,
+                "/Applications/Tern.app/Contents/MacOS/tern",
+                "/opt/homebrew/bin/tern",
+                "/usr/local/bin/tern",
+            ]
+            if let ternBin = candidates.first(where: { fm.fileExists(atPath: $0) }) {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: ternBin)
+                var args = ["focus", ternPane]
+                if !ternWindow.isEmpty {
+                    args.append(contentsOf: ["--window", ternWindow])
+                }
+                proc.arguments = args
+                proc.standardOutput = Pipe()
+                proc.standardError = Pipe()
+                try? proc.run()
+            }
+        }
+
+        // 2c. ego lite 通过本地 CDP 激活对应标签页
+        if !egoTargetId.isEmpty {
+            let encoded = egoTargetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? egoTargetId
+            let urlStr = "http://127.0.0.1:\(egoCdpPort)/json/activate/\(encoded)"
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            proc.arguments = ["-fsS", "--max-time", "1", urlStr]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            try? proc.run()
+        }
+
         // 3. Best-effort raise of the specific workspace window matching windowHint
-        if !hint.isEmpty && !appName.isEmpty {
+        if !hint.isEmpty && !appName.isEmpty && ternPane.isEmpty {
             let safeApp = appName.replacingOccurrences(of: "\"", with: "\\\"")
             let safeHint = hint.replacingOccurrences(of: "\"", with: "\\\"")
             let script = """

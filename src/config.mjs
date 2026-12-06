@@ -17,6 +17,8 @@ export const DEFAULT_CONFIG = {
     ignoreUserCanceled: true,
     ignoreSubagents: true,
     waitForFullyIdle: true,
+    ternDedupeExternalAgents: true,
+    egoLiteNotifyOnComplete: false,
     // "never" | "downgrade" | "suppress"
     whenTargetFocused: 'never',
     dedupeWindowMs: 3000,
@@ -38,6 +40,33 @@ export const DEFAULT_CONFIG = {
     showMuteButton: true,
     // "auto" | "dark" | "light"
     theme: 'auto',
+    // 分工具专属弹窗 UI 覆盖（让 Antigravity 2.0 / agy_cli / Tern / ego lite 一眼可辨）
+    byAgent: {
+      antigravity: {
+        style: 'card',
+        cardVariant: 'pill',
+        position: 'top-right',
+        accentPreset: 'antigravity',
+      },
+      agy_cli: {
+        style: 'card',
+        cardVariant: 'pill',
+        position: 'top-right',
+        accentPreset: 'agy_cli',
+      },
+      tern: {
+        style: 'card',
+        cardVariant: 'glass',
+        position: 'top-right',
+        accentPreset: 'tern',
+      },
+      'ego-lite': {
+        style: 'card',
+        cardVariant: 'glass',
+        position: 'bottom-right',
+        accentPreset: 'ego-lite',
+      },
+    },
   },
   systemNotification: {
     enabled: false,
@@ -49,6 +78,33 @@ export const DEFAULT_CONFIG = {
     attention: 'Ping',
     error: 'Basso',
     info: 'Pop',
+    // 分工具专属提示音效（一听即辨来自 Antigravity 2.0 / agy_cli / Tern / ego lite）
+    byAgent: {
+      antigravity: {
+        done: 'Glass',
+        attention: 'Ping',
+        error: 'Basso',
+        info: 'Pop',
+      },
+      agy_cli: {
+        done: 'Purr',
+        attention: 'Tink',
+        error: 'Sosumi',
+        info: 'Pop',
+      },
+      tern: {
+        done: 'Hero',
+        attention: 'Submarine',
+        error: 'Sosumi',
+        info: 'Tink',
+      },
+      'ego-lite': {
+        done: 'Bottle',
+        attention: 'Morse',
+        error: 'Funk',
+        info: 'Pop',
+      },
+    },
   },
   tts: {
     enabled: false,
