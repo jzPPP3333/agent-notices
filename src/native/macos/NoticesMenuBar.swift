@@ -26,6 +26,10 @@ struct MiniFocusTarget: Decodable {
     let appName: String?
     let bundleId: String?
     let windowHint: String?
+    let ternPane: String?
+    let ternWindow: String?
+    let egoTargetId: String?
+    let egoCdpPort: Int?
 }
 
 struct MiniHistoryItem: Decodable {
@@ -353,6 +357,37 @@ final class MenuBarAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             if let app = apps.first {
                 _ = app.activate(options: .activateAllWindows)
             }
+        }
+        if let ternPane = item.focusTarget?.ternPane, !ternPane.isEmpty {
+            let fm = FileManager.default
+            let candidates = [
+                fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/tern").path,
+                "/Applications/Tern.app/Contents/MacOS/tern",
+                "/opt/homebrew/bin/tern",
+                "/usr/local/bin/tern",
+            ]
+            if let ternBin = candidates.first(where: { fm.fileExists(atPath: $0) }) {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: ternBin)
+                var args = ["focus", ternPane]
+                if let win = item.focusTarget?.ternWindow, !win.isEmpty {
+                    args.append(contentsOf: ["--window", win])
+                }
+                proc.arguments = args
+                proc.standardOutput = Pipe()
+                proc.standardError = Pipe()
+                try? proc.run()
+            }
+        }
+        if let egoTargetId = item.focusTarget?.egoTargetId, !egoTargetId.isEmpty {
+            let port = item.focusTarget?.egoCdpPort ?? 9333
+            let encoded = egoTargetId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? egoTargetId
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            proc.arguments = ["-fsS", "--max-time", "1", "http://127.0.0.1:\(port)/json/activate/\(encoded)"]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            try? proc.run()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.refreshStatusBarIcon()

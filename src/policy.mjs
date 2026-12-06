@@ -1,4 +1,5 @@
 import { isDndActive } from './config.mjs';
+import { normalizeAgentAlias } from './adapters/index.mjs';
 
 /**
  * Decide whether an event should notify, and at which tier:
@@ -85,15 +86,22 @@ function emptyChannels() {
 function buildPlan({ shouldNotify, tier, reason, event, config }) {
   const isUrgent = event.kind === 'error' || event.kind === 'attention';
   const popupCfg = config.popup || {};
+  const agentKey = event.agent ? normalizeAgentAlias(event.agent) : '';
+  const agentPopup = (agentKey && popupCfg.byAgent && popupCfg.byAgent[agentKey]) || null;
 
-  let popupStyle = popupCfg.style || 'card';
+  let popupStyle = agentPopup?.style || popupCfg.style || 'card';
+  const cardVariant = agentPopup?.cardVariant || popupCfg.cardVariant || 'pill';
+  const preferredPos = agentPopup?.position || popupCfg.position || 'top-right';
+  const accentPreset = agentPopup?.accentPreset || agentKey || '';
   let sticky = Number(popupCfg.durationSeconds ?? 10) === 0;
 
   if (tier === 'subtle') {
     popupStyle = 'banner';
     sticky = false;
   } else if (tier === 'escalated') {
-    popupStyle = popupCfg.escalatedStyle || 'modal';
+    // 若工具自身配置了独立 style 则尊重工具样式，仅在无独立配置或全局显式设为 modal 时升级样式
+    const escalatedTarget = agentPopup?.escalatedStyle || (agentPopup?.style ? agentPopup.style : popupCfg.escalatedStyle) || 'modal';
+    popupStyle = popupCfg.escalatedStyle === 'modal' && !agentPopup?.escalatedStyle ? 'modal' : escalatedTarget;
     if (isUrgent && popupCfg.stickyOnAttention !== false) {
       sticky = true;
     } else if (!isUrgent && popupCfg.stickyOnEscalated) {
@@ -109,8 +117,9 @@ function buildPlan({ shouldNotify, tier, reason, event, config }) {
       popup: {
         enabled: popupCfg.enabled !== false,
         style: popupStyle,
-        cardVariant: popupCfg.cardVariant || 'pill',
-        position: popupStyle === 'modal' ? 'center' : popupStyle === 'banner' ? 'top-center' : popupCfg.position || 'top-right',
+        cardVariant,
+        accentPreset,
+        position: popupStyle === 'modal' ? 'center' : popupStyle === 'banner' ? 'top-center' : preferredPos,
         durationSeconds: sticky ? 0 : Math.max(3, Number(popupCfg.durationSeconds ?? 10)),
         sticky,
         showFocusButton: popupCfg.showFocusButton !== false,

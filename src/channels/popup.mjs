@@ -37,6 +37,7 @@ export async function showDesktopPopup(event, popupPlan) {
       durationText: formatDuration(event.durationMs),
       style: popupPlan.style || 'card',
       cardVariant: popupPlan.cardVariant || 'pill',
+      accentPreset: popupPlan.accentPreset || '',
       position: popupPlan.position || 'top-right',
       durationSeconds: popupPlan.sticky ? 0 : Number(popupPlan.durationSeconds ?? 10),
       sticky: Boolean(popupPlan.sticky),
@@ -46,6 +47,10 @@ export async function showDesktopPopup(event, popupPlan) {
       focusAppName: event.focusTarget?.appName || '',
       focusBundleId: event.focusTarget?.bundleId || '',
       focusWindowHint: event.focusTarget?.windowHint || event.project || '',
+      focusTernPane: event.focusTarget?.ternPane || '',
+      focusTernWindow: event.focusTarget?.ternWindow || '',
+      focusEgoTargetId: event.focusTarget?.egoTargetId || '',
+      focusEgoCdpPort: Number(event.focusTarget?.egoCdpPort || 9333),
       cliPath: CLI_ENTRY,
       nodePath: process.execPath,
     };

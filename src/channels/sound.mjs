@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { formatDuration } from '../store.mjs';
+import { normalizeAgentAlias } from '../adapters/index.mjs';
 
 const MACOS_SOUNDS_DIR = '/System/Library/Sounds';
 
@@ -29,10 +30,22 @@ export function resolveSoundFile(soundSetting) {
   return null;
 }
 
+export function resolveSoundName(event, soundConfig) {
+  const kind = event?.kind || 'done';
+  const agentKey = event?.agent ? normalizeAgentAlias(event.agent) : '';
+  const agentSounds = (agentKey && soundConfig?.byAgent && soundConfig.byAgent[agentKey]) || null;
+  return (
+    agentSounds?.[kind] ||
+    soundConfig?.[kind] ||
+    agentSounds?.done ||
+    soundConfig?.done ||
+    'Glass'
+  );
+}
+
 export function playNotificationSound(event, soundConfig) {
   if (!soundConfig?.enabled) return { ok: true, skipped: true };
-  const kind = event.kind || 'done';
-  const soundName = soundConfig[kind] || soundConfig.done || 'Glass';
+  const soundName = resolveSoundName(event, soundConfig);
   const filePath = resolveSoundFile(soundName);
 
   if (process.platform === 'darwin' && filePath) {
