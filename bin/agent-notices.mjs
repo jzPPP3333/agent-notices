@@ -20,12 +20,13 @@ import {
   markAllRead,
   readHistory,
 } from '../src/store.mjs';
-import { adaptHookEvent } from '../src/adapters/index.mjs';
+import { adaptHookEvent, normalizeAgentAlias } from '../src/adapters/index.mjs';
 import { inferTerminalFocusTarget, resolveProjectName } from '../src/adapters/antigravity.mjs';
 import { dispatchNotification } from '../src/channels/index.mjs';
 import { CLI_ENTRY, hasNativeMacPopup, MACOS_MENUBAR_BIN, PROJECT_ROOT } from '../src/channels/popup.mjs';
 import { getHooksStatus, installHooks, uninstallHooks } from '../src/hooks-installer.mjs';
 import { startUiServer } from '../src/ui/server.mjs';
+import { startEgoLiteWatcher } from '../src/watchers/ego-lite-watcher.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKER_SCRIPT = path.resolve(__dirname, '../src/worker.mjs');
@@ -158,14 +159,33 @@ async function cmdSend(positionals, flags) {
   const kind = flags.kind || 'done';
   const cwd = flags.cwd || process.cwd();
   const project = flags.project || resolveProjectName(cwd);
-  const agent = flags.agent || 'cli';
-  const agentLabel = flags['agent-label'] || (agent === 'antigravity' ? 'Antigravity' : agent === 'claude' ? 'Claude Code' : 'CLI');
+  const agent = normalizeAgentAlias(flags.agent || 'cli');
+  const defaultLabels = {
+    antigravity: 'Antigravity 2.0',
+    agy_cli: 'agy_cli',
+    claude: 'Claude Code',
+    codex: 'Codex CLI',
+    cursor: 'Cursor',
+    tern: 'Tern',
+    'ego-lite': 'ego lite',
+  };
+  const agentLabel = flags['agent-label'] || defaultLabels[agent] || 'CLI';
   const durationMs = flags.duration ? Number(flags.duration) * 1000 : null;
 
-  const focusTarget =
-    agent === 'antigravity'
-      ? { appName: 'Antigravity', bundleId: 'com.google.antigravity', windowHint: project }
-      : { ...inferTerminalFocusTarget(), windowHint: project };
+  let focusTarget;
+  if (agent === 'antigravity') {
+    focusTarget = { appName: 'Antigravity', bundleId: 'com.google.antigravity', windowHint: project };
+  } else if (agent === 'agy_cli') {
+    focusTarget = { ...inferTerminalFocusTarget(), windowHint: project };
+  } else if (agent === 'tern') {
+    focusTarget = { appName: 'Tern', bundleId: 'so.stencil.tern', windowHint: project };
+  } else if (agent === 'ego-lite') {
+    focusTarget = { appName: 'ego lite', bundleId: 'com.citrolabs.ego.lite', windowHint: project };
+  } else if (agent === 'cursor') {
+    focusTarget = { appName: 'Cursor', bundleId: 'com.todesktop.230313mzl4w4u92', windowHint: project };
+  } else {
+    focusTarget = { ...inferTerminalFocusTarget(), windowHint: project };
+  }
 
   const popupOverrides = {};
   if (flags.style) popupOverrides.style = flags.style;
@@ -210,33 +230,75 @@ async function cmdSend(positionals, flags) {
 }
 
 async function cmdTest(flags) {
-  const style = flags.style || loadConfig().popup?.style || 'card';
-  const kind = flags.kind || (style === 'modal' ? 'attention' : 'done');
-  const titles = {
-    done: '会话任务已完成',
-    attention: '长任务等待你的确认',
-    error: '构建测试出现失败',
-    info: '状态更新通知',
+  const agent = normalizeAgentAlias(flags.agent || 'antigravity');
+  const kind = flags.kind || (flags.style === 'modal' || agent === 'ego-lite' ? 'attention' : 'done');
+  const titlesByAgent = {
+    antigravity: {
+      done: '会话任务已完成',
+      attention: '长任务等待你的确认',
+      error: '构建测试出现失败',
+      info: '状态更新通知',
+    },
+    agy_cli: {
+      done: 'CLI 会话任务已完成',
+      attention: 'CLI 长任务等待确认',
+      error: 'CLI 任务执行出错',
+      info: 'agy_cli 状态更新',
+    },
+    tern: {
+      done: 'Tern Agent 回合已完成',
+      attention: '等待你的输入或审批',
+      error: 'Tern Agent 执行出错',
+      info: 'Tern 状态更新',
+    },
+    'ego-lite': {
+      done: '浏览器任务已完成',
+      attention: '请接管 ego lite 完成登录',
+      error: 'ego lite 浏览器任务出错',
+      info: 'ego lite 状态更新',
+    },
   };
-  const messages = {
-    done: '已完成代码重构、补齐 18 项单元测试并编译通过，点击下方按钮可一键切回原工作窗口。',
-    attention: 'Agent 已连续执行 1 分 42 秒并完成核心改动，请确认是否继续合并分支并推送远程。',
-    error: '运行 npm test 时有 2 项用例未通过：policy.test.mjs 断言失败，点击切回排查。',
-    info: 'AgentNotices 原生弹窗、声音与多通道配置运行正常。',
+  const messagesByAgent = {
+    antigravity: {
+      done: '已完成代码重构、补齐单元测试并编译通过，点击下方按钮可一键切回 Antigravity 2.0。',
+      attention: 'Agent 已连续执行 1 分 42 秒并完成核心改动，请确认是否继续合并分支并推送远程。',
+      error: '运行 npm test 时有 1 项用例未通过，点击切回排查。',
+      info: 'Antigravity 2.0 原生弹窗、声音与多通道配置运行正常。',
+    },
+    agy_cli: {
+      done: '终端 agy_cli 已完成代码修改与单测校验，点击即可切回原终端窗格。',
+      attention: 'agy_cli 会话等待你的进一步指令或权限确认，点击切回终端处理。',
+      error: 'agy_cli 执行校验命令失败，点击切回原终端查看输出。',
+      info: 'agy_cli 终端通知链路运行正常。',
+    },
+    tern: {
+      done: '窗格「omp 会话」已完成本轮任务，点击可精准切回原 Tern 窗格。',
+      attention: 'Tern 中的 Agent 正在等待你的输入或授权确认，点击直跳对应窗格。',
+      error: 'Tern Agent 回合执行失败，点击直跳原窗格查看输出。',
+      info: 'Tern 原生窗口插件提醒链路正常。',
+    },
+    'ego-lite': {
+      done: 'AI 已完成 ego lite 浏览器操作，点击可直切结果标签页。',
+      attention: '页面：GitHub OAuth 登录 · 站点：github.com — AI 需要你手动完成账号登录，完成后可让 AI 继续操作。',
+      error: 'ego lite 浏览器自动化脚本执行异常，点击切回查看页面。',
+      info: 'ego lite 状态监听守护运行正常。',
+    },
   };
+  const titles = titlesByAgent[agent] || titlesByAgent.antigravity;
+  const messages = messagesByAgent[agent] || messagesByAgent.antigravity;
 
   await cmdSend([], {
     title: flags.title || titles[kind] || titles.done,
     message: flags.message || messages[kind] || messages.done,
     kind,
-    agent: flags.agent || 'antigravity',
-    project: flags.project || resolveProjectName(process.cwd()),
-    duration: flags.duration || '84',
-    style,
+    agent,
+    project: flags.project || (agent === 'ego-lite' ? 'checkout-auth-flow' : resolveProjectName(process.cwd())),
+    duration: flags.duration || (agent === 'ego-lite' && kind === 'attention' ? undefined : '84'),
+    style: flags.style,
     variant: flags.variant,
     position: flags.position,
     sticky: flags.sticky,
-    seconds: flags.seconds || '8',
+    seconds: flags.seconds,
     force: true,
     json: flags.json,
   });
@@ -284,7 +346,13 @@ function cmdInstall(positionals, flags) {
   const results = installHooks(targets, { force: Boolean(flags.force) });
   for (const r of results) {
     if (r.ok) {
-      console.log(`✓ 已安装 ${r.agent} hook -> ${r.configPath}`);
+      let extra = '';
+      if (r.agent === 'tern') {
+        extra = r.reloaded ? '（已热重载 Tern 插件）' : '（打开或重载 Tern 后自动生效）';
+      } else if (r.agent === 'ego-lite') {
+        extra = r.serviceStarted ? '（后台状态监听已启动）' : '（已写入配置）';
+      }
+      console.log(`✓ 已安装 ${r.agent} 提醒接入 -> ${r.configPath}${extra}`);
     } else {
       console.error(`✕ 安装 ${r.agent} 失败：${r.error}`);
     }
@@ -296,10 +364,26 @@ function cmdUninstall(positionals) {
   const results = uninstallHooks(targets);
   for (const r of results) {
     if (r.changed) {
-      console.log(`✓ 已卸载 ${r.agent} hook (${r.configPath})`);
+      console.log(`✓ 已卸载 ${r.agent} 提醒接入 (${r.configPath})`);
     } else {
       console.log(`- ${r.agent} 未安装或无需改动`);
     }
+  }
+}
+
+async function cmdWatch(positionals, flags) {
+  const target = normalizeAgentAlias(positionals[0] || 'ego-lite');
+  if (target !== 'ego-lite') {
+    console.error(`暂不支持监听目标：${target}（当前支持：ego-lite / ecolite）`);
+    process.exit(1);
+  }
+  const res = await startEgoLiteWatcher({
+    cdpPort: Number(flags['cdp-port'] || 9333),
+    pollIntervalMs: Number(flags['poll-ms'] || 2500),
+    quiet: Boolean(flags.quiet),
+  });
+  if (res.alreadyRunning) {
+    process.exit(0);
   }
 }
 
@@ -338,11 +422,14 @@ function cmdStatus(flags) {
   console.log(`默认弹窗：   ${cfg.popup?.style} / 卡片外观 ${cfg.popup?.cardVariant || 'pill'} (${cfg.popup?.position}) · 升级弹窗：${cfg.popup?.escalatedStyle}`);
   console.log(`未读提醒：   ${unread} 条`);
   console.log('');
-  console.log('Agent Hooks 集成状态：');
+  console.log('Agent 提醒集成状态：');
   for (const [key, info] of Object.entries(hooks)) {
     const det = info.detected ? '已检测到工具' : '未检测到';
-    const inst = info.installed ? '✓ 已接入' : '未接入';
-    console.log(`  - ${info.name.padEnd(13)} ${inst.padEnd(8)} (${det}) -> ${info.configPath}`);
+    let inst = info.installed ? '✓ 已接入' : '未接入';
+    if (info.mode === 'watcher' && info.installed) {
+      inst = info.running ? `✓ 运行中(PID ${info.pid})` : '✓ 已接入(待启动)';
+    }
+    console.log(`  - ${info.name.padEnd(13)} ${inst.padEnd(16)} (${det}) -> ${info.configPath}`);
   }
 }
 
@@ -449,13 +536,16 @@ function cmdBuild() {
 function printHelp() {
   console.log(`
 AgentNotices — AI 会话任务完成多模态提醒工具
-支持 Antigravity · Claude Code · Codex CLI · Cursor · 任意长命令
+支持 Antigravity 2.0 · agy_cli · Claude Code · Codex CLI · Cursor · Tern · ego lite (ecolite) · 任意长命令
 
 用法：
-  agent-notices install [auto|all|antigravity|claude|codex|cursor]   一键安全接入 Hooks
-  agent-notices uninstall [all|antigravity|claude|codex|cursor]      安全卸载 Hooks
+  agent-notices install [auto|all|antigravity|agy_cli|claude|codex|cursor|tern|ego-lite]
+                                                                     一键安全接入 Hooks / 插件 / 监听服务
+  agent-notices uninstall [all|antigravity|agy_cli|claude|codex|cursor|tern|ego-lite]
+                                                                     安全卸载接入配置
   agent-notices status [--json]                                      查看配置与接入状态
-  agent-notices test [--style card|modal|banner] [--variant pill|glass] [--kind done|attention|error] [--sticky]
+  agent-notices watch [ego-lite] [--cdp-port 9333] [--quiet]         前台运行状态监听器（LaunchAgent 自动托管）
+  agent-notices test [--agent antigravity|agy_cli|tern|ego-lite] [--style card|modal|banner] [--variant pill|glass] [--kind done|attention|error] [--sticky]
                                                                      发送测试弹窗/音效/通道提醒
   agent-notices send --title "标题" --message "内容" [--style modal] 手动触发自定义提醒
   agent-notices run -- <command> [args...]                           包装任意长耗时命令，结束自动提醒
@@ -465,7 +555,7 @@ AgentNotices — AI 会话任务完成多模态提醒工具
   agent-notices history [read-all|clear] [--limit 20]                查看/管理通知历史
   agent-notices config [show|path|get <k>|set <k> <v>]               查看或修改配置
   agent-notices build                                                编译 macOS 原生 Swift 弹窗与菜单栏
-  agent-notices hook <agent> [--event <EventName>]                   供各 AI 工具 Hook 自动调用
+  agent-notices hook <agent> [--event <EventName>]                   供各 AI 工具 Hook/插件自动调用
 `);
 }
 
@@ -500,6 +590,9 @@ async function main() {
       break;
     case 'status':
       cmdStatus(flags);
+      break;
+    case 'watch':
+      await cmdWatch(rest, flags);
       break;
     case 'dnd':
       cmdDnd(rest, flags);

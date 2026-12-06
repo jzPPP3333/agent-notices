@@ -1,7 +1,7 @@
 {
   "name": "agent-notices",
-  "version": "0.1.0",
-  "description": "Multi-modal desktop popup, sound/TTS, menubar & webhook notifications for Antigravity, Claude Code, Codex, Cursor and CLI tasks.",
+  "version": "0.2.0",
+  "description": "Multi-modal desktop popup, sound/TTS, menubar & webhook notifications for Antigravity 2.0, agy_cli, Claude Code, Codex, Cursor, Tern, ego lite and CLI tasks.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -19,9 +19,14 @@
   },
   "keywords": [
     "antigravity",
+    "antigravity-2.0",
+    "agy-cli",
     "claude-code",
     "codex",
     "cursor",
+    "tern",
+    "ego-lite",
+    "ego-browser",
     "ai-agent",
     "notifications",
     "popup",
